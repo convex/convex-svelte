@@ -127,11 +127,15 @@ export function useQuery<Query extends FunctionReference<'query'>>(
 		argsForLastResult: FunctionArgs<Query> | Skip | undefined;
 		// If the args have never changed, fine to use initialData if provided.
 		haveArgsEverChanged: boolean;
+		// Counts the answers received. An answer equal to the stored result (a primitive such
+		// as a string) leaves `result` unchanged, so it alone would not recompute `syncResult`.
+		updates: number;
 	} = $state({
 		result: parseOptions(options).initialData,
 		lastResult: undefined,
 		argsForLastResult: undefined,
-		haveArgsEverChanged: false
+		haveArgsEverChanged: false,
+		updates: 0
 	});
 
 	// When args change we need to unsubscribe to the old query and subscribe
@@ -151,6 +155,10 @@ export function useQuery<Query extends FunctionReference<'query'>>(
 			return;
 		}
 
+		// `++` also reads the count. Untracked, so a client that answers inside `onUpdate` doesn't
+		// make this effect depend on the count and resubscribe in a loop.
+		const countAnswer = () => untrack(() => state.updates++);
+
 		const unsubscribe = client.onUpdate(
 			query,
 			argsObject,
@@ -159,12 +167,14 @@ export function useQuery<Query extends FunctionReference<'query'>>(
 				state.result = copy;
 				state.argsForLastResult = argsObject;
 				state.lastResult = copy;
+				countAnswer();
 			},
 			(e: Error) => {
 				state.result = e;
 				state.argsForLastResult = argsObject;
 				const copy = structuredClone(e);
 				state.lastResult = copy;
+				countAnswer();
 			}
 		);
 
@@ -189,7 +199,9 @@ export function useQuery<Query extends FunctionReference<'query'>>(
 			)
 	);
 
-	const staleAllowed = $derived(!!(parseOptions(options).keepPreviousData && state.lastResult));
+	const staleAllowed = $derived(
+		!!parseOptions(options).keepPreviousData && state.lastResult !== undefined
+	);
 	const isSkipped = $derived(currentArgs === SKIP);
 
 	// Once args change, move off of initialData.
@@ -218,7 +230,7 @@ export function useQuery<Query extends FunctionReference<'query'>>(
 		if (isSkipped) return undefined;
 
 		const opts = parseOptions(options);
-		if (opts.initialData && !state.haveArgsEverChanged) {
+		if (opts.initialData !== undefined && !state.haveArgsEverChanged) {
 			return state.result;
 		}
 
@@ -237,8 +249,9 @@ export function useQuery<Query extends FunctionReference<'query'>>(
 			}
 			value = e;
 		}
-		// Touch reactive state.result so updates retrigger computations
-		void state.result;
+		// Touch the reactive answer count so every answer retriggers computations, also one
+		// equal to the stored result
+		void state.updates;
 		return value;
 	});
 
