@@ -199,7 +199,9 @@ export function useQuery<Query extends FunctionReference<'query'>>(
 			)
 	);
 
-	const staleAllowed = $derived(!!(parseOptions(options).keepPreviousData && state.lastResult));
+	const staleAllowed = $derived(
+		!!parseOptions(options).keepPreviousData && state.lastResult !== undefined
+	);
 	const isSkipped = $derived(currentArgs === SKIP);
 
 	// Once args change, move off of initialData.

@@ -9,19 +9,23 @@ export const countQuery = makeFunctionReference<'query', { search: string }, Val
 type CountQuery = typeof countQuery;
 
 /**
- * Run `useQuery` in an effect root with reactive args and `initialData`.
+ * Run `useQuery` in an effect root with reactive args and options.
  *
  * Change `input` to change them, read `result` to read the query, and call `destroy` to
  * unsubscribe.
  */
-export function runUseQuery(initial: { search: string; initialData?: Value }) {
+export function runUseQuery(initial: {
+	search: string;
+	initialData?: Value;
+	keepPreviousData?: boolean;
+}) {
 	const input = $state(initial);
 	let result: UseQueryReturn<CountQuery> | undefined;
 	const destroy = $effect.root(() => {
 		result = useQuery(
 			countQuery,
 			() => ({ search: input.search }),
-			() => ({ initialData: input.initialData })
+			() => ({ initialData: input.initialData, keepPreviousData: input.keepPreviousData })
 		);
 	});
 	return {

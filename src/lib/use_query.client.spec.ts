@@ -137,3 +137,27 @@ describe('useQuery with initialData', () => {
 		}
 	);
 });
+
+describe('useQuery with keepPreviousData', () => {
+	it.each([25, 0, null, true, false, 'owner', ''])(
+		'keeps the previous result %j while new args load',
+		(previous) => {
+			const query = runUseQuery({ search: '', keepPreviousData: true });
+			destroy = query.destroy;
+			flushSync();
+			fake.answer({ search: '' }, previous);
+			flushSync();
+
+			query.input.search = 'x';
+			flushSync();
+			expect(query.result.data).toBe(previous);
+			expect(query.result.isLoading).toBe(false);
+			expect(query.result.isStale).toBe(true);
+
+			fake.answer({ search: 'x' }, 'live');
+			flushSync();
+			expect(query.result.data).toBe('live');
+			expect(query.result.isStale).toBe(false);
+		}
+	);
+});
