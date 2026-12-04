@@ -14,6 +14,8 @@ const fake = vi.hoisted(() => {
 	const listeners = new Set<Listener>();
 	const cache = new Map<string, Value>();
 	const key = (args: Record<string, Value>) => JSON.stringify(args);
+	const stats = { subscriptions: 0 };
+	let answersSynchronously = false;
 
 	const client = {
 		closed: false,
@@ -21,6 +23,9 @@ const fake = vi.hoisted(() => {
 		onUpdate(_query: unknown, args: Record<string, Value>, onAnswer: (value: Value) => void) {
 			const listener = { args, onAnswer };
 			listeners.add(listener);
+			stats.subscriptions++;
+			const cached = cache.get(key(args));
+			if (answersSynchronously && cached !== undefined) onAnswer(cached);
 			return () => listeners.delete(listener);
 		},
 		client: {
@@ -30,6 +35,11 @@ const fake = vi.hoisted(() => {
 
 	return {
 		client,
+		stats,
+		/** Call new listeners inside `onUpdate`, which ConvexClient itself never does. */
+		answerSynchronously() {
+			answersSynchronously = true;
+		},
 		/** Deliver an answer the way ConvexClient does: cache it, then call the listeners. */
 		answer(args: Record<string, Value>, value: Value) {
 			cache.set(key(args), value);
@@ -40,6 +50,8 @@ const fake = vi.hoisted(() => {
 		reset() {
 			listeners.clear();
 			cache.clear();
+			stats.subscriptions = 0;
+			answersSynchronously = false;
 		}
 	};
 });
@@ -52,16 +64,16 @@ vi.mock('svelte', async (importOriginal) => ({
 const { flushSync } = await import('svelte');
 const { runUseQuery } = await import('./use_query.spec.svelte.js');
 
+let destroy: (() => void) | undefined;
+
+afterEach(() => {
+	destroy?.();
+	destroy = undefined;
+	fake.reset();
+});
+
 describe('useQuery with an answer equal to the stored result', () => {
-	let destroy: (() => void) | undefined;
-
-	afterEach(() => {
-		destroy?.();
-		destroy = undefined;
-		fake.reset();
-	});
-
-	it.each([25, null, true, 'owner'])(
+	it.each([25, 0, null, true, false, 'owner', ''])(
 		'shows the answer %j for new args when it equals the previous answer',
 		(value) => {
 			const query = runUseQuery({ search: '' });
@@ -97,4 +109,31 @@ describe('useQuery with an answer equal to the stored result', () => {
 		expect(query.result.isLoading).toBe(false);
 		expect(query.result.data).toBe('owner');
 	});
+
+	it('subscribes once when the client answers synchronously', () => {
+		fake.answer({ search: '' }, 25);
+		fake.answerSynchronously();
+		const query = runUseQuery({ search: '' });
+		destroy = query.destroy;
+		flushSync();
+		expect(fake.stats.subscriptions).toBe(1);
+		expect(query.result.data).toBe(25);
+	});
+});
+
+describe('useQuery with initialData', () => {
+	it.each([25, 0, null, true, false, 'owner', ''])(
+		'shows the initialData %j until the first answer',
+		(initialData) => {
+			const query = runUseQuery({ search: '', initialData });
+			destroy = query.destroy;
+			flushSync();
+			expect(query.result.isLoading).toBe(false);
+			expect(query.result.data).toBe(initialData);
+
+			fake.answer({ search: '' }, 'live');
+			flushSync();
+			expect(query.result.data).toBe('live');
+		}
+	);
 });

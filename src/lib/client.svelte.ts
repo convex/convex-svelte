@@ -155,6 +155,10 @@ export function useQuery<Query extends FunctionReference<'query'>>(
 			return;
 		}
 
+		// `++` also reads the count. Untracked, so a client that answers inside `onUpdate` doesn't
+		// make this effect depend on the count and resubscribe in a loop.
+		const countAnswer = () => untrack(() => state.updates++);
+
 		const unsubscribe = client.onUpdate(
 			query,
 			argsObject,
@@ -163,14 +167,14 @@ export function useQuery<Query extends FunctionReference<'query'>>(
 				state.result = copy;
 				state.argsForLastResult = argsObject;
 				state.lastResult = copy;
-				state.updates++;
+				countAnswer();
 			},
 			(e: Error) => {
 				state.result = e;
 				state.argsForLastResult = argsObject;
 				const copy = structuredClone(e);
 				state.lastResult = copy;
-				state.updates++;
+				countAnswer();
 			}
 		);
 
@@ -224,7 +228,7 @@ export function useQuery<Query extends FunctionReference<'query'>>(
 		if (isSkipped) return undefined;
 
 		const opts = parseOptions(options);
-		if (opts.initialData && !state.haveArgsEverChanged) {
+		if (opts.initialData !== undefined && !state.haveArgsEverChanged) {
 			return state.result;
 		}
 
