@@ -94,6 +94,8 @@ export function openDetachedQuery<Query extends FunctionReference<'query'>>(
 
 	const onResult = (result: FunctionReturnType<Query>) => {
 		data = structuredClone(result);
+		// A current value replaces an earlier failure.
+		error = undefined;
 		isStale = false;
 		settleFirstValue?.();
 	};

@@ -409,6 +409,20 @@ describe('openDetachedQuery — immediate subscription with first value (convexL
 		expect(result.error?.message).toBe('boom');
 	});
 
+	it('clears an earlier error when a new value arrives', () => {
+		const { result } = openDetachedQuery(ref, {}, ['initial'], {});
+		flush();
+		const { onResult, onError } = callbacks();
+
+		onError(new Error('boom'));
+		expect(result.error?.message).toBe('boom');
+
+		onResult(['live']);
+
+		expect(result.data).toEqual(['live']);
+		expect(result.error).toBeUndefined();
+	});
+
 	it('rejects with a cached error thrown by getCurrentValue', async () => {
 		client.onUpdate.mockReturnValueOnce(
 			Object.assign(vi.fn(), {
